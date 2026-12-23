@@ -1,18 +1,15 @@
-import express from "express";
-import cors from "cors";
-
-import corsOptions from "./config/corsOptions.js";
-
-import authRoutes from "./routes/auth.routes.js";
-import matchRoutes from "./routes/match.routes.js";
-import predictionRoutes from "./routes/prediction.routes.js";
-import chatRoutes from "./routes/chat.routes.js";
-import askRoutes from "./routes/ask.routes.js";
-
-import {
+const express = require("express");
+const cors = require("cors");
+const corsOptions = require("./config/corsOptions");
+const authRoutes = require("./routes/authroutes");
+const matchRoutes = require("./routes/matchroutes");
+const predictionRoutes = require("./routes/predictionroutes");
+const chatRoutes = require("./routes/chatroutes");
+const askRoutes = require("./routes/askroutes");
+const {
   notFound,
   errorHandler,
-} from "./middleware/error.middleware.js";
+} = require("./middleware/errormiddleware");
 
 const app = express();
 
@@ -51,4 +48,4 @@ app.use("/api/matches", askRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-export default app;
+module.exports = app;

@@ -2,13 +2,17 @@
 const Match = require("../models/Match");
 const Ball = require("../models/Ball");
 const Prediction = require("../models/Prediction");
+const {
+  broadcastBall,
+  broadcastMessage,
+} = require("../sockets/wsHub");
 
 const {
   updateScoreboard,
   scoreCompletedOver,
-} = require("./scoring.service");
+} = require("./scoringservice");
 
-const { generateCommentary } = require("./ai.service");
+const { generateCommentary } = require("./aiservice");
 
 const MATCH_ID = "demo";
 const INTERVAL = 3000;
@@ -138,7 +142,7 @@ exports.initializeDemoMatch = async () => {
 };
 
 // Generate and publish one ball
-exports.simulateBall = async (io) => {
+exports.simulateBall = async () => {
   const match = await Match.findOne({
     matchId: MATCH_ID,
     status: "live",
@@ -260,7 +264,7 @@ exports.simulateBall = async (io) => {
     playedAt: ball.playedAt,
   };
 
-  io.to(MATCH_ID).emit("message", payload);
+  broadcastBall(MATCH_ID, payload);
 
   // Generate AI commentary asynchronously.
   generateCommentary(payload)
@@ -275,7 +279,8 @@ exports.simulateBall = async (io) => {
         }
       );
 
-      io.to(MATCH_ID).emit("commentary", {
+      broadcastMessage(MATCH_ID, {
+        type: "commentary",
         seq: ball.seq,
         commentary,
       });
@@ -301,14 +306,17 @@ exports.simulateBall = async (io) => {
       over
     );
 
-    io.to(MATCH_ID).emit("overCompleted", result);
+    broadcastMessage(MATCH_ID, {
+      type: "overCompleted",
+      ...result,
+    });
   }
 
   return payload;
 };
 
 // Start continuous simulator
-exports.startSimulator = async (io) => {
+exports.startSimulator = async () => {
   if (simulatorTimer) {
     console.log("Simulator is already running");
     return;
@@ -324,7 +332,7 @@ exports.startSimulator = async (io) => {
     isProcessing = true;
 
     try {
-      const ball = await exports.simulateBall(io);
+      const ball = await exports.simulateBall();
 
       console.log(
         `Ball generated: ${ball.seq} | ${ball.over}.${ball.ballInOver}`

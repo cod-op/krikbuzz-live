@@ -1,21 +1,17 @@
-import dotenv from "dotenv";
-dotenv.config();
+require("dotenv").config();
 
-import http from "http";
-
-import app from "./app.js";
-import connectDB from "./config/db.js";
-
-import {
+const http = require("http");
+const app = require("./app");
+const connectDB = require("./config/db");
+const {
   attachWebSocketServer,
   closeWebSocketServer,
-} from "./sockets/wsHub.js";
-
-import {
+} = require("./sockets/wsHub");
+const {
   initializeDemoMatch,
   startSimulator,
   stopSimulator,
-} from "./services/simulator.service.js";
+} = require("./services/simulatorservice");
 
 const PORT = process.env.PORT || 5000;
 

@@ -4,9 +4,9 @@ const router = express.Router();
 const {
   createPrediction,
   getLeaderboard,
-} = require("../controllers/prediction.controller");
+} = require("../controllers/predictioncontroller");
 
-const { protect } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/authmiddleware");
 
 // Public leaderboard
 router.get("/:id/leaderboard", getLeaderboard);

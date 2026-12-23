@@ -1,7 +1,7 @@
-import { WebSocketServer, WebSocket } from "ws";
-import { URL } from "url";
-import Match from "../models/Match.js";
-import Ball from "../models/Ball.js";
+const { WebSocketServer, WebSocket } = require("ws");
+const { URL } = require("url");
+const Match = require("../models/Match");
+const Ball = require("../models/Ball");
 
 const matchClients = new Map();
 
@@ -22,7 +22,7 @@ const getMatchClients = (matchId) => {
 };
 
 // Attach WebSocket to HTTP server
-export const attachWebSocketServer = (httpServer) => {
+const attachWebSocketServer = (httpServer) => {
   webSocketServer = new WebSocketServer({
     noServer: true,
     maxPayload: 16 * 1024,
@@ -159,7 +159,7 @@ export const attachWebSocketServer = (httpServer) => {
 };
 
 // Broadcast a newly saved ball to every connected fan.
-export const broadcastBall = (matchId, ball) => {
+const broadcastBall = (matchId, ball) => {
   const clients = matchClients.get(matchId);
 
   if (!clients || clients.size === 0) return;
@@ -191,7 +191,7 @@ export const broadcastBall = (matchId, ball) => {
   }
 };
 
-export const closeWebSocketServer = async () => {
+const closeWebSocketServer = async () => {
   if (!webSocketServer) return;
 
   for (const clients of matchClients.values()) {
@@ -207,4 +207,21 @@ export const closeWebSocketServer = async () => {
   });
 
   webSocketServer = null;
+};
+
+const broadcastMessage = (matchId, message) => {
+  const clients = matchClients.get(matchId);
+
+  if (!clients) return;
+
+  for (const clientState of clients) {
+    sendMessage(clientState.ws, message);
+  }
+};
+
+module.exports = {
+  attachWebSocketServer,
+  broadcastBall,
+  broadcastMessage,
+  closeWebSocketServer,
 };

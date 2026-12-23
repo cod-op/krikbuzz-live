@@ -7,7 +7,7 @@ const genAI = new GoogleGenerativeAI(
   process.env.GEMINI_API_KEY || ""
 );
 
-// @desc Send chat message
+// @desc Send chat messagenpm run
 // @route POST /api/matches/:id/chat
 // @access Private
 exports.sendMessage = async (req, res) => {

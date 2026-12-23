@@ -4,9 +4,9 @@ const router = express.Router();
 const {
   sendMessage,
   getMessages,
-} = require("../controllers/chat.controller");
+} = require("../controllers/chatcontroller");
 
-const { protect } = require("../middleware/auth.middleware");
+const { protect } = require("../middleware/authmiddleware");
 
 // Get recent chat messages
 router.get("/:id/chat", getMessages);

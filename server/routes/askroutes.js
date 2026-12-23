@@ -3,7 +3,7 @@ const router = express.Router();
 
 const {
   askMatch,
-} = require("../controllers/ask.controller");
+} = require("../controllers/askcontroller");
 
 // Ask questions about match data
 router.post("/:id/ask", askMatch);

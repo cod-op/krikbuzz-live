@@ -4,7 +4,7 @@ const router = express.Router();
 const {
   signup,
   login,
-} = require("../controllers/auth.controller");
+} = require("../controllers/authcontroller");
 
 // Public routes
 router.post("/signup", signup);

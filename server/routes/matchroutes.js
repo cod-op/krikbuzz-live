@@ -5,10 +5,10 @@ const {
   getMatches,
   getMatchById,
   getMatchBalls,
-} = require("../controllers/match.controller");
+} = require("../controllers/matchcontroller");
 
-const { protect } = require("../middleware/auth.middleware");
-const { adminOnly } = require("../middleware/admin.middleware");
+const { protect } = require("../middleware/authmiddleware");
+const { adminOnly } = require("../middleware/adminmiddleware");
 
 // Public routes
 router.get("/", getMatches);
