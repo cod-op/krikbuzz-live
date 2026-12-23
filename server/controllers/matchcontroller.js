@@ -1,0 +1,97 @@
+const Match = require("../models/Match");
+const Ball = require("../models/Ball");
+
+// @desc Get all matches
+// @route GET /api/matches
+// @access Public
+exports.getMatches = async (req, res) => {
+  try {
+    const matches = await Match.find()
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: matches.length,
+      matches,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// @desc Get match details
+// @route GET /api/matches/:id
+// @access Public
+exports.getMatchById = async (req, res) => {
+  try {
+    const match = await Match.findOne({
+      matchId: req.params.id,
+    }).lean();
+
+    if (!match) {
+      return res.status(404).json({
+        success: false,
+        message: "Match not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      match,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// @desc Get all balls after a sequence number
+// @route GET /api/matches/:id/balls?since=10
+// @access Public
+exports.getMatchBalls = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const since = Number(req.query.since ?? 0);
+
+    if (!Number.isSafeInteger(since) || since < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sequence number",
+      });
+    }
+
+    const match = await Match.findOne({
+      matchId: id,
+    }).select("_id lastBallSeq");
+
+    if (!match) {
+      return res.status(404).json({
+        success: false,
+        message: "Match not found",
+      });
+    }
+
+    const balls = await Ball.find({
+      matchId: match._id,
+      seq: { $gt: since },
+    })
+      .sort({ seq: 1 })
+      .lean();
+
+    return res.status(200).json({
+      balls,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
