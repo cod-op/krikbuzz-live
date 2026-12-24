@@ -6,7 +6,6 @@ const inningsSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
-      max: 4,
     },
 
     battingTeam: {
@@ -19,6 +18,30 @@ const inningsSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+    },
+
+    striker: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    nonStriker: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    currentBowler: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    bowlerOver: {
+      type: Number,
+      default: -1,
+      min: -1,
     },
 
     runs: {
@@ -115,7 +138,6 @@ const matchSchema = new mongoose.Schema(
       type: Number,
       default: 1,
       min: 1,
-      max: 4,
     },
 
     status: {
@@ -139,6 +161,13 @@ const matchSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+
+    // Identifies the over whose first delivery has started. Kept as one key
+    // rather than an ever-growing history array; old overs are checked in Ball.
+    activeOverKey: {
+      type: String,
+      default: null,
     },
 
     startedAt: {

@@ -29,32 +29,14 @@ const getPoints = (predicted, actual) => {
 };
 
 // Update scoreboard after every ball
-exports.updateScoreboard = async (matchId, ball) => {
-  const match = await Match.findById(matchId);
-
-  if (!match) {
-    throw new Error("Match not found");
-  }
-
-  const inningsNumber = ball.innings;
-
-  const inningsData = match.innings.find(
-    (item) => item.inningsNumber === inningsNumber
-  );
-
-  if (!inningsData) {
-    throw new Error("Innings not found");
-  }
-
+exports.updateScoreboard = async (matchId, ball, battingState) => {
+  // MongoDB applies the increments atomically to the matching innings element.
+  // This avoids a read-modify-write race if another server operation updates
+  // the score while a delivery is being processed.
   const result = await Match.updateOne(
     {
       _id: matchId,
-      innings: {
-        $elemMatch: {
-          inningsNumber,
-          legalBalls: inningsData.legalBalls,
-        },
-      },
+      "innings.inningsNumber": ball.innings,
     },
     {
       $inc: {
@@ -63,18 +45,20 @@ exports.updateScoreboard = async (matchId, ball) => {
         "innings.$[inn].legalBalls": ball.isLegal ? 1 : 0,
         "innings.$[inn].extras": ball.extras,
       },
+      $set: {
+        "innings.$[inn].striker": battingState.striker,
+        "innings.$[inn].nonStriker": battingState.nonStriker,
+        "innings.$[inn].currentBowler": battingState.currentBowler,
+        "innings.$[inn].bowlerOver": battingState.bowlerOver,
+      },
     },
     {
-      arrayFilters: [
-        {
-          "inn.inningsNumber": inningsNumber,
-        },
-      ],
+      arrayFilters: [{ "inn.inningsNumber": ball.innings }],
     }
   );
 
-  if (result.modifiedCount !== 1) {
-    throw new Error("Scoreboard update conflict");
+  if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
+    throw new Error("Scoreboard update failed: innings not found or not modified");
   }
 
   return Match.findById(matchId).lean();

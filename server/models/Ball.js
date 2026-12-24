@@ -118,6 +118,11 @@ const ballSchema = new mongoose.Schema(
       default: "pending",
     },
 
+    scoreboard: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+
     playedAt: {
       type: Date,
       default: Date.now,

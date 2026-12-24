@@ -1,0 +1,2 @@
+import { AlertTriangle, RefreshCw } from "lucide-react";
+export default function ErrorMessage({ message, onRetry }) { return <div className="state-card error-state" role="alert"><AlertTriangle size={22}/><strong>We hit a snag</strong><p>{message || "Something went wrong."}</p>{onRetry && <button className="button button-secondary" onClick={onRetry}><RefreshCw size={15}/> Try again</button>}</div>; }

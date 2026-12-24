@@ -1,3 +1,23 @@
-import {useState} from "react";
-import {Target,Lock,CheckCircle2} from "lucide-react";
-export default function PredictionCard(){const [pick,setPick]=useState("");const [sent,setSent]=useState(false);return <section className="panel rounded-2xl p-5"><div className="mb-4 flex justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-green-400">Play the over</p><h2 className="display-font mt-1 text-xl font-bold">Predict next over</h2></div><Target className="text-green-300"/></div><div className="mb-4 rounded-xl bg-amber-300/[.06] p-3"><b className="text-xs text-amber-200">Over 17 · India batting</b><p className="mt-1 text-[11px] text-slate-400">How many runs will India score?</p></div><div className="grid grid-cols-3 gap-2">{["0-5","6-10","11+"].map(x=><button disabled={sent} onClick={()=>setPick(x)} key={x} className={`rounded-xl border py-3 text-sm font-bold ${pick===x?"border-green-400 bg-green-400 text-slate-950":"border-white/10 bg-slate-900 text-slate-300"}`}>{x}</button>)}</div><button disabled={!pick||sent} onClick={()=>setSent(true)} className="btn-primary mt-4 w-full disabled:opacity-40">{sent?<><CheckCircle2 size={15}/> Prediction locked</>:"Submit prediction"}</button><p className="mt-3 flex justify-center gap-1 text-[10px] text-slate-500"><Lock size={11}/> One prediction per fan · locks at over start</p></section>}
+import { useState } from "react";
+import { LockKeyhole, Target } from "lucide-react";
+import { PREDICTION_BUCKETS } from "../utils/constants";
+import { submitPrediction } from "../services/predictionService";
+import { getErrorMessage } from "../services/api";
+import { useAuth } from "../hooks/useAuth";
+export default function PredictionCard({ match, onSubmitted }) {
+  const { user } = useAuth(); const [bucket, setBucket] = useState(""); const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  const innings = match?.innings?.find(i => i.inningsNumber === match.currentInnings);
+  const over = Math.floor((innings?.legalBalls || 0) / 6);
+  const locked = match?.status !== "live"
+    || (innings?.legalBalls || 0) > over * 6
+    || match?.activeOverKey === `${match?.currentInnings}:${over}`;
+  async function submit() {
+    if (!user) { setMessage("Log in to make your prediction."); return; }
+    if (!bucket) return;
+    setBusy(true); setMessage("");
+    try { await submitPrediction(match.matchId || "demo", { innings: match.currentInnings || 1, over, bucket }); setMessage("Prediction locked in. Good luck!"); onSubmitted?.(); }
+    catch (e) { setMessage(getErrorMessage(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel"><div className="panel-heading"><div><span className="eyebrow">MAKE YOUR CALL</span><h2><Target size={18}/> Over prediction</h2></div><span className="points-tag">+10 PTS</span></div><p className="panel-description">How many runs will come in over {over + 1}?</p><div className="bucket-grid">{PREDICTION_BUCKETS.map(b => <button key={b} className={`bucket ${bucket === b ? "selected" : ""}`} onClick={() => setBucket(b)} disabled={locked || busy}>{b}<small>runs</small></button>)}</div><button className="button button-primary full" disabled={!bucket || locked || busy} onClick={submit}>{busy ? "Submitting…" : locked ? <><LockKeyhole size={15}/> Predictions locked</> : "Lock my prediction"}</button>{message && <p className="form-note" role="status">{message}</p>}<p className="tiny-note">10 points for the exact bucket · 3 for the adjacent bucket</p></section>;
+}

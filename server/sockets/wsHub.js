@@ -21,6 +21,78 @@ const getMatchClients = (matchId) => {
   return matchClients.get(matchId);
 };
 
+const createScoreboardState = (match) => ({
+  currentInnings: match.currentInnings,
+  lastBallSeq: 0,
+  innings: match.innings.map((innings) => ({
+    inningsNumber: innings.inningsNumber,
+    battingTeam: innings.battingTeam,
+    bowlingTeam: innings.bowlingTeam,
+    striker: "",
+    nonStriker: "",
+    currentBowler: "",
+    bowlerOver: -1,
+    runs: 0,
+    wickets: 0,
+    legalBalls: 0,
+    extras: 0,
+    status: innings.status,
+  })),
+});
+
+const applyBallToScoreboard = (scoreboard, ball) => {
+  let innings = scoreboard.innings.find(
+    (item) => item.inningsNumber === ball.innings
+  );
+  if (!innings) {
+    innings = {
+      inningsNumber: ball.innings,
+      battingTeam: "",
+      bowlingTeam: "",
+      striker: "",
+      nonStriker: "",
+      currentBowler: "",
+      bowlerOver: -1,
+      runs: 0,
+      wickets: 0,
+      legalBalls: 0,
+      extras: 0,
+      status: "completed",
+    };
+    scoreboard.innings.push(innings);
+  }
+
+  innings.runs += ball.totalScore;
+  innings.wickets += ball.isWicket ? 1 : 0;
+  innings.legalBalls += ball.isLegal ? 1 : 0;
+  innings.extras += ball.extras;
+  innings.striker = ball.batsman || innings.striker;
+  innings.currentBowler = ball.bowler || innings.currentBowler;
+  innings.bowlerOver = ball.over;
+  scoreboard.lastBallSeq = ball.seq;
+};
+
+const ballEvent = (ball, scoreboard) => {
+  const { scoreboard: storedScoreboard, ...ballData } = ball;
+  return {
+    type: "ball",
+    seq: ball.seq,
+    ball: ballData,
+    scoreboard: storedScoreboard || scoreboard,
+  };
+};
+
+const flushPendingBalls = (clientState) => {
+  while (clientState.ws.readyState === WebSocket.OPEN) {
+    const nextSeq = clientState.lastSentSeq + 1;
+    const message = clientState.pendingLive.get(nextSeq);
+    if (!message) return;
+    sendMessage(clientState.ws, message);
+    clientState.pendingLive.delete(nextSeq);
+    clientState.lastSentSeq = nextSeq;
+  }
+};
+
 // Attach WebSocket to HTTP server
 const attachWebSocketServer = (httpServer) => {
   webSocketServer = new WebSocketServer({
@@ -102,42 +174,41 @@ const attachWebSocketServer = (httpServer) => {
       });
 
       // Fetch all missed balls in sequence order.
-      const missedBalls = await Ball.find({
+      const [ballsBeforeReplay, missedBalls] = await Promise.all([
+        Ball.find({
+          matchId: match._id,
+          seq: { $lte: since },
+        })
+          .sort({ seq: 1 })
+          .lean(),
+        Ball.find({
         matchId: match._id,
         seq: { $gt: since },
-      })
+        })
         .sort({ seq: 1 })
-        .lean();
+        .lean(),
+      ]);
+
+      const scoreboardState = createScoreboardState(match);
+      for (const ball of ballsBeforeReplay) {
+        applyBallToScoreboard(scoreboardState, ball);
+      }
 
       // Send replay first.
       for (const ball of missedBalls) {
         if (ws.readyState !== WebSocket.OPEN) break;
-
-        const message = {
-          type: "ball",
-          ...ball,
-        };
-
-        sendMessage(ws, message);
+        applyBallToScoreboard(scoreboardState, ball);
+        sendMessage(ws, ballEvent(ball, scoreboardState));
         clientState.lastSentSeq = ball.seq;
       }
 
-      // Send live balls received during replay.
-      const bufferedBalls = [
-        ...clientState.pendingLive.values(),
-      ].sort((a, b) => a.seq - b.seq);
-
-      for (const ball of bufferedBalls) {
-        if (ws.readyState !== WebSocket.OPEN) break;
-
-        if (ball.seq <= clientState.lastSentSeq) continue;
-
-        sendMessage(ws, ball);
-        clientState.lastSentSeq = ball.seq;
+      // Events already covered by the history query may have arrived live too.
+      for (const seq of clientState.pendingLive.keys()) {
+        if (seq <= clientState.lastSentSeq) clientState.pendingLive.delete(seq);
       }
 
-      clientState.pendingLive.clear();
       clientState.replaying = false;
+      flushPendingBalls(clientState);
 
       sendMessage(ws, {
         type: "connected",
@@ -164,30 +235,16 @@ const broadcastBall = (matchId, ball) => {
 
   if (!clients || clients.size === 0) return;
 
-  const message = {
-    type: "ball",
-    ...ball,
-  };
-
   for (const clientState of clients) {
     const { ws } = clientState;
 
     if (ws.readyState !== WebSocket.OPEN) continue;
 
-    // Buffer while replay is in progress.
-    if (clientState.replaying) {
-      if (ball.seq > clientState.lastSentSeq) {
-        clientState.pendingLive.set(ball.seq, message);
-      }
+    const message = ballEvent(ball.ball, ball.scoreboard);
 
-      continue;
-    }
-
-    // Prevent duplicate or old events.
-    if (ball.seq <= clientState.lastSentSeq) continue;
-
-    sendMessage(ws, message);
-    clientState.lastSentSeq = ball.seq;
+    if (message.seq <= clientState.lastSentSeq) continue;
+    clientState.pendingLive.set(message.seq, message);
+    if (!clientState.replaying) flushPendingBalls(clientState);
   }
 };
 

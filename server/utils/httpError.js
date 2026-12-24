@@ -1,16 +1,11 @@
-import jwt from "jsonwebtoken";
+class HttpError extends Error {
+  constructor(statusCode, message, details = null) {
+    super(message);
+    this.name = "HttpError";
+    this.statusCode = statusCode;
+    this.details = details;
+    Error.captureStackTrace?.(this, HttpError);
+  }
+}
 
-const generateToken = (user) => {
-  return jwt.sign(
-    {
-      id: user._id,
-      role: user.role,
-    },
-    process.env.JWT_SECRET,
-    {
-      expiresIn: "7d",
-    }
-  );
-};
-
-export default generateToken;
+module.exports = HttpError;

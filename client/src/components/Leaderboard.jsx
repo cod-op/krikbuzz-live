@@ -1,3 +1,8 @@
-import {Crown} from "lucide-react";
-import {leaderboardData} from "../data/demo";
-export default function Leaderboard(){return <section className="panel rounded-2xl p-5"><div className="mb-5 flex justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-green-400">Fan rankings</p><h2 className="display-font mt-1 text-xl font-bold">Leaderboard</h2></div><Crown className="text-amber-300"/></div><div className="space-y-3">{leaderboardData.map((f,i)=><div key={f.name} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${f.name==="You"?"border border-green-400/20 bg-green-400/[.07]":"bg-slate-900/50"}`}><span className="w-4 text-xs text-slate-500">{i+1}</span><span className="grid h-8 w-8 place-items-center rounded-full bg-slate-700 text-xs">{f.name[0]}</span><b className="flex-1 text-xs">{f.name}</b><strong className="text-sm text-green-300">{f.points}<small className="ml-1 text-[9px] text-slate-500">pts</small></strong></div>)}</div><p className="mt-4 text-center text-[10px] text-slate-500">10 pts exact · 3 pts adjacent bucket</p></section>}
+import { useEffect, useState } from "react";
+import { Medal } from "lucide-react";
+import { matchService } from "../services/matchService";
+export default function Leaderboard({ matchId, refreshKey = 0 }) {
+  const [rows, setRows] = useState([]); const [error, setError] = useState("");
+  useEffect(() => { let active = true; matchService.getLeaderboard(matchId).then(data => { if (active) { setRows(data); setError(""); } }).catch(() => { if (active) setError("Leaderboard is temporarily unavailable."); }); return () => { active = false; }; }, [matchId, refreshKey]);
+  return <section className="panel"><div className="panel-heading"><div><span className="eyebrow">FAN POWER</span><h2><Medal size={18}/> Leaderboard</h2></div><span className="subtle">Top predictors</span></div>{error ? <div className="empty-inline">{error}</div> : rows.length ? <div className="leader-list">{rows.slice(0,6).map((r,i)=><div className="leader-row" key={r.userId || i}><span className={`rank rank-${i+1}`}>{r.rank || i+1}</span><span className="leader-name">{r.name}</span><strong>{r.points} <small>pts</small></strong></div>)}</div> : <div className="empty-inline">No scored predictions yet. Be the first fan on the board.</div>}</section>;
+}

@@ -1,6 +1,7 @@
 const Match = require("../models/Match");
 const Prediction = require("../models/Prediction");
 const User = require("../models/User");
+const Ball = require("../models/Ball");
 
 const ALLOWED_BUCKETS = ["0-5", "6-10", "11+"];
 
@@ -54,11 +55,30 @@ exports.createPrediction = async (req, res) => {
       });
     }
 
-    // Legal balls determine when an over starts.
-    const targetOverHasStarted =
-      inningsData.legalBalls > over * 6;
+    // Validate the requested over and check actual deliveries, not only legal
+    // balls. A wide/no-ball starts an over too, even though legalBalls is unchanged.
+    const maxOvers = match.format === "T20" ? 20 : match.format === "ODI" ? 50 : Infinity;
+    if (over >= maxOvers) {
+      return res.status(400).json({ success: false, message: "Invalid over number" });
+    }
 
-    if (targetOverHasStarted) {
+    const expectedOver = Math.floor(inningsData.legalBalls / 6);
+    if (over !== expectedOver) {
+      return res.status(400).json({ success: false, message: "Predictions are only accepted for the upcoming over" });
+    }
+
+    const overKey = `${innings}:${over}`;
+    if (match.activeOverKey === overKey) {
+      return res.status(400).json({ success: false, message: "Prediction is locked for this over" });
+    }
+
+    const overHasStarted = await Ball.exists({
+      matchId: match._id,
+      innings,
+      over,
+    });
+
+    if (overHasStarted) {
       return res.status(400).json({
         success: false,
         message: "Prediction is locked for this over",
@@ -87,6 +107,17 @@ exports.createPrediction = async (req, res) => {
       bucket,
       status: "pending",
     });
+
+    // Close the small race where the first delivery begins between the check
+    // above and the insert. If it did, discard this late prediction.
+    const [deliveryStartedDuringSubmit, lockMarker] = await Promise.all([
+      Ball.exists({ matchId: match._id, innings, over }),
+      Match.exists({ _id: match._id, activeOverKey: overKey }),
+    ]);
+    if (deliveryStartedDuringSubmit || lockMarker) {
+      await Prediction.deleteOne({ _id: prediction._id, status: "pending" });
+      return res.status(400).json({ success: false, message: "Prediction is locked for this over" });
+    }
 
     return res.status(201).json({
       success: true,

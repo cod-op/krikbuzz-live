@@ -1,2 +1,15 @@
-import {Sparkles} from "lucide-react";
-export default function BallFeed({balls}){return <section className="panel rounded-2xl p-5"><div className="mb-5 flex justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-green-400">Live commentary</p><h2 className="display-font mt-1 text-xl font-bold">Ball by ball</h2></div><span className="text-[10px] text-rose-300">● LIVE FEED</span></div><div className="mb-4 flex gap-2">{["1","4","0","W","2","6"].map((v,i)=><span key={i} className={`grid h-9 w-9 place-items-center rounded-full text-xs font-bold ${v==="W"?"bg-rose-500/15 text-rose-300":v==="6"?"bg-green-400 text-slate-950":"bg-slate-800 text-slate-200"}`}>{v}</span>)}</div>{[...balls].reverse().map(b=><div key={b.seq} className="flex gap-3 border-t border-white/[.06] py-4"><span className="h-fit rounded-lg bg-slate-800 px-2 py-1 text-xs">{b.over}</span><div className="min-w-0 flex-1"><b className="text-sm">{b.batter}</b><span className="ml-2 text-[10px] text-slate-500">vs {b.bowler}</span><p className="mt-1 text-xs text-slate-400">{b.note}</p><p className="mt-2 flex items-center gap-1 text-[10px] text-violet-300"><Sparkles size={11}/> AI insight · sample commentary</p></div><b className={`grid h-9 w-9 place-items-center rounded-xl ${b.type==="WICKET"?"bg-rose-500/15 text-rose-300":b.runs>=4?"bg-green-400/15 text-green-300":"bg-slate-800"}`}>{b.type==="WICKET"?"W":b.runs}</b></div>)}</section>}
+import { Clock3 } from "lucide-react";
+function ballLabel(ball) {
+  if (ball.isWicket) return "W";
+  if (ball.extraType === "wide") return `${ball.runs}wd`;
+  if (ball.extraType === "no-ball") return `${ball.batsmanRuns}nb`;
+  if (ball.extraType === "bye") return `${ball.extras}b`;
+  if (ball.extraType === "leg-bye") return `${ball.extras}lb`;
+  return String(ball.runs ?? 0);
+}
+export default function BallFeed({ balls = [] }) {
+  const recent = [...balls].slice(-18).reverse();
+  return <section className="panel"><div className="panel-heading"><div><span className="eyebrow">THE ACTION</span><h2>Ball-by-ball</h2></div><span className="subtle"><Clock3 size={14}/> Latest first</span></div>
+    {recent.length ? <div className="ball-list">{recent.map(ball => <article className="ball-row" key={ball.seq}><div className={`ball-chip ${ball.isWicket ? "wicket" : ball.runs === 4 || ball.runs === 6 ? "boundary" : ""}`}>{ballLabel(ball)}</div><div className="ball-copy"><strong>{ball.over}.{ball.ballInOver} <span>·</span> {ball.bowler || "Bowler"} to {ball.batsman || "Batter"}</strong><p>{ball.commentary || (ball.isWicket ? "Wicket!" : `${ball.runs} run${ball.runs === 1 ? "" : "s"} from the delivery.`)}</p></div><small>#{ball.seq}</small></article>)}</div> : <div className="empty-inline">Waiting for the first delivery. The live feed will appear here.</div>}
+  </section>;
+}

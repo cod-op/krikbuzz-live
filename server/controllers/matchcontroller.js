@@ -95,3 +95,24 @@ exports.getMatchBalls = async (req, res) => {
     });
   }
 };
+
+// @desc Manually generate one delivery for the demo match
+// @route POST /api/matches/:id/simulate
+// @access Admin
+exports.simulateMatch = async (req, res) => {
+  try {
+    if (req.params.id !== "demo") {
+      return res.status(400).json({ success: false, message: "Only the demo match can be simulated" });
+    }
+
+    const { simulateBall } = require("../services/simulatorservice");
+    const ball = await simulateBall();
+    if (!ball) {
+      return res.status(503).json({ success: false, message: "Demo simulator is temporarily unavailable" });
+    }
+
+    return res.status(200).json({ success: true, ball });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
