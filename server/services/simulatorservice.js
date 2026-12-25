@@ -4,9 +4,14 @@ const Prediction = require("../models/Prediction");
 const { broadcastBall, broadcastMessage } = require("../sockets/wsHub");
 const { updateScoreboard, scoreCompletedOver } = require("./scoringservice");
 const { generateCommentary } = require("./aiservice");
+const { openOver, withRates } = require("../utils/rules");
+const { isLeader } = require("./bus");
+const { summarizeInnings } = require("./summaryservice");
+const { notifyWicket } = require("./pushservice");
+let wasLeader = false;
 
 const MATCH_ID = "demo";
-const INTERVAL = 3000;
+const INTERVAL = 2500; // safely under the 3 s requirement
 const MAX_LEGAL_BALLS = 120;
 let simulatorTimer = null;
 let isProcessing = false;
@@ -105,6 +110,9 @@ exports.initializeDemoMatch = async () => {
       matchType: "demo",
       venue: "Krikbuzz Demo Stadium",
       startedAt: new Date(),
+    }).catch((e) => {
+      if (e.code !== 11000) throw e; // another instance created it first
+      return Match.findOne({ matchId: MATCH_ID });
     });
   } else {
     if (match.status !== "live") {
@@ -130,13 +138,14 @@ exports.initializeDemoMatch = async () => {
     }
   }
 
-  const latestBall = await Ball.findOne({ matchId: match._id })
-    .sort({ seq: -1 })
-    .select("seq")
-    .lean();
-  if (latestBall && match.lastBallSeq < latestBall.seq) {
-    match.lastBallSeq = latestBall.seq;
-    await match.save();
+  // The latest ball carries the true score: repair the match after a crash.
+  const latest = await Ball.findOne({ matchId: match._id }).sort({ seq: -1 }).lean();
+  if (latest && (await isLeader())) {
+    const snap = latest.scoreboard?.innings?.find((i) => i.inningsNumber === latest.innings);
+    if (snap && latest.innings === match.currentInnings) await updateScoreboard(match._id, snap);
+    if (match.lastBallSeq < latest.seq) {
+      await Match.updateOne({ _id: match._id }, { $set: { lastBallSeq: latest.seq } });
+    }
   }
   return match;
 };
@@ -222,53 +231,49 @@ const performSimulation = async () => {
   );
   if (!updatedMatch) throw new Error("Unable to allocate ball sequence");
 
-  let ball;
-  try {
-    ball = await Ball.create({
-      matchId: match._id,
-      seq: updatedMatch.lastBallSeq,
-      innings,
-      over,
-      ballInOver,
-      batsman,
-      bowler,
-      ...delivery,
-      totalScore: delivery.runs,
-      commentary: "",
-      commentaryStatus: "pending",
-    });
-  } catch (error) {
-    await Match.updateOne(
-      { _id: match._id, lastBallSeq: updatedMatch.lastBallSeq },
-      { $inc: { lastBallSeq: -1 } }
-    );
-    throw error;
-  }
-
-  const scoredMatch = await updateScoreboard(match._id, ball, {
+  const seq = updatedMatch.lastBallSeq;
+  const nextInnings = {
+    ...inningsData.toObject(),
+    runs: inningsData.runs + delivery.runs,
+    wickets: nextWickets,
+    legalBalls: inningsData.legalBalls + (delivery.isLegal ? 1 : 0),
+    extras: inningsData.extras + delivery.extras,
     striker,
     nonStriker,
     currentBowler,
     bowlerOver: over,
-  });
-  const scoreboard = {
-    currentInnings: scoredMatch.currentInnings,
-    innings: scoredMatch.innings,
-    lastBallSeq: scoredMatch.lastBallSeq,
-    activeOverKey: scoredMatch.activeOverKey,
   };
-  await Ball.updateOne({ _id: ball._id }, { $set: { scoreboard } });
+  const activeOverKey = `${innings}:${over}`;
+  // Only the current innings, so payloads do not grow as the demo loops.
+  const scoreboard = {
+    currentInnings: innings,
+    innings: [withRates(nextInnings)],
+    lastBallSeq: seq,
+    activeOverKey,
+    predictionWindow: openOver({ currentInnings: innings, activeOverKey }),
+  };
+
+  let ball;
+  try {
+    // Ball and score snapshot are saved in one atomic document.
+    ball = await Ball.create({
+      matchId: match._id, seq, innings, over, ballInOver, batsman, bowler,
+      ...delivery, totalScore: delivery.runs, commentary: "", commentaryStatus: "pending", scoreboard,
+    });
+  } catch (error) {
+    await Match.updateOne({ _id: match._id, lastBallSeq: seq }, { $inc: { lastBallSeq: -1 } });
+    throw error;
+  }
+  await updateScoreboard(match._id, nextInnings);
+
   const ballPayload = ball.toObject();
   delete ballPayload.scoreboard;
-
-  const payload = {
-    type: "ball",
-    seq: ball.seq,
-    ball: ballPayload,
-    scoreboard,
-  };
+  const payload = { type: "ball", seq, ball: ballPayload, scoreboard };
 
   broadcastBall(MATCH_ID, payload);
+  if (delivery.isWicket) {
+    void notifyWicket(ball, nextInnings).catch((e) => console.error("Push failed:", e.message));
+  }
 
   void generateCommentary(payload)
     .then(async (commentary) => {
@@ -290,8 +295,14 @@ const performSimulation = async () => {
       }
     });
 
-  if (completesOver) {
-    const result = await scoreCompletedOver(match._id, innings, over);
+  const inningsOver = nextInnings.wickets >= 10 || nextInnings.legalBalls >= MAX_LEGAL_BALLS;
+  if (inningsOver) {
+    void summarizeInnings(match._id, withRates(nextInnings))
+      .then((summary) => broadcastMessage(MATCH_ID, { type: "inningsSummary", innings, ...summary }))
+      .catch((e) => console.error("Summary failed:", e.message));
+  }
+  if (completesOver || inningsOver) {
+    const result = await scoreCompletedOver(match._id, innings, over, inningsOver);
     broadcastMessage(MATCH_ID, { type: "overCompleted", innings, over, ...result });
   }
 
@@ -306,6 +317,16 @@ exports.simulateBall = async () => {
   }
   isProcessing = true;
   try {
+    if (!(await isLeader())) {
+      wasLeader = false;
+      const error = new Error("Another instance is running the simulator");
+      error.statusCode = 409;
+      throw error;
+    }
+    if (!wasLeader) {
+      await exports.initializeDemoMatch(); // repair state on takeover
+      wasLeader = true;
+    }
     return await performSimulation();
   } finally {
     isProcessing = false;
@@ -322,7 +343,10 @@ exports.startSimulator = async () => {
       const ball = await exports.simulateBall();
       if (ball) console.log(`Ball generated: ${ball.seq} | ${ball.ball.over}.${ball.ball.ballInOver}`);
     } catch (error) {
-      if (error.statusCode !== 409) console.error("Simulator Error:", error.message);
+      if (error.statusCode !== 409) {
+        console.error("Simulator Error:", error.message);
+        await exports.initializeDemoMatch().catch(() => {});
+      }
     }
   };
 

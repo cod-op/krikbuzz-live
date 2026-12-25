@@ -2,24 +2,18 @@ const Chat = require("../models/Chat");
 const Match = require("../models/Match");
 const { moderateMessage } = require("../services/aiservice");
 const { broadcastMessage } = require("../sockets/wsHub");
+const bus = require("../services/bus");
 
-const sendLocks = new Map();
-
-const withUserSendLock = async (userId, operation) => {
-  const key = String(userId);
-  const previous = sendLocks.get(key) || Promise.resolve();
-  let release;
-  const current = new Promise((resolve) => {
-    release = resolve;
-  });
-  sendLocks.set(key, current);
-  await previous;
-  try {
-    return await operation();
-  } finally {
-    release();
-    if (sendLocks.get(key) === current) sendLocks.delete(key);
-  }
+// Sliding window over all attempts (blocked ones too). Checked synchronously,
+// so parallel requests cannot slip past it. Per server instance.
+const attempts = new Map();
+const allowSend = (userId) => {
+  const now = Date.now();
+  const recent = (attempts.get(userId) || []).filter((t) => now - t < 10000);
+  const ok = recent.length < 5;
+  if (ok) recent.push(now);
+  attempts.set(userId, recent);
+  return ok;
 };
 
 const toChatPayload = (message) => ({
@@ -67,6 +61,10 @@ exports.sendMessage = async (req, res) => {
       });
     }
 
+    if (!((await bus.allow(userId, 5, 10000)) ?? allowSend(userId))) {
+      return res.status(429).json({ success: false, message: "Too many messages. Please wait 10 seconds." });
+    }
+
     const moderation = await moderateMessage(cleanText);
     if (!moderation.allowed) {
       return res.status(422).json({
@@ -76,27 +74,13 @@ exports.sendMessage = async (req, res) => {
       });
     }
 
-    const message = await withUserSendLock(userId, async () => {
-      const tenSecondsAgo = new Date(Date.now() - 10000);
-      const recentMessages = await Chat.countDocuments({
-        userId,
-        createdAt: { $gte: tenSecondsAgo },
-      });
-
-      if (recentMessages >= 5) {
-        const error = new Error("Too many messages. Please wait 10 seconds.");
-        error.statusCode = 429;
-        throw error;
-      }
-
-      return Chat.create({
-        matchId: match._id,
-        userId,
-        username: req.user.name,
-        text: cleanText,
-        moderationStatus: "approved",
-        moderatedByAI: moderation.moderatedByAI,
-      });
+    const message = await Chat.create({
+      matchId: match._id,
+      userId,
+      username: req.user.name,
+      text: cleanText,
+      moderationStatus: "approved",
+      moderatedByAI: moderation.moderatedByAI,
     });
 
     const chatPayload = toChatPayload(message);
@@ -113,9 +97,6 @@ exports.sendMessage = async (req, res) => {
       chat: chatPayload,
     });
   } catch (error) {
-    if (error.statusCode === 429) {
-      return res.status(429).json({ success: false, message: error.message });
-    }
     return res.status(500).json({
       success: false,
       message: error.message,

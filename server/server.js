@@ -6,6 +6,7 @@ const connectDB = require("./config/db");
 const {
   attachWebSocketServer,
   closeWebSocketServer,
+  initBus,
 } = require("./sockets/wsHub");
 const {
   initializeDemoMatch,
@@ -13,12 +14,26 @@ const {
   stopSimulator,
 } = require("./services/simulatorservice");
 
+const validateEnv = require("./config/env");
+const User = require("./models/User");
+
+// First admin comes from env; public signup only creates fans.
+const seedAdmin = async () => {
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password) return;
+  if (await User.exists({ email: email.toLowerCase() })) return;
+  await User.create({ name: "Admin", email, password, role: "admin" });
+};
+
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   try {
     // 1. Connect MongoDB
+    validateEnv();
     await connectDB();
+    await seedAdmin();
+    await initBus();
 
     // 2. Create HTTP server
     const httpServer = http.createServer(app);

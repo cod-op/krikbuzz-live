@@ -11,7 +11,7 @@ exports.notFound = (req, res, next) => {
 // Global error handler
 exports.errorHandler = (err, req, res, next) => {
   let statusCode = res.statusCode === 200
-    ? 500
+    ? err.status || err.statusCode || 500
     : res.statusCode;
 
   let message = err.message || "Internal Server Error";

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14482f">
+<title>Krikbuzz Live</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+:root{--bg:#f3f6f4;--fg:#10201a;--line:#c9d6ce;--board:#14482f;--digit:#ffd84a;--ball:#b3261e;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1813;--fg:#e7efe9;--line:#2c4338}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:40rem;padding:0 1rem 3rem;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+#board{position:sticky;top:0;background:var(--board);color:#fff;margin:0 -1rem;padding:.75rem 1rem}
+#score{font:700 3.5rem/1 "Barlow Condensed",sans-serif;color:var(--digit)}
+h2{font:700 1.4rem "Barlow Condensed",sans-serif;border-bottom:2px solid var(--line);margin-top:1.5rem}
+input,button{font:inherit;padding:.5rem .75rem;border:1px solid var(--line);border-radius:6px;min-height:44px}
+button{background:var(--board);color:#fff;cursor:pointer}:focus-visible{outline:3px solid #e8a800;outline-offset:2px}
+form{display:flex;flex-wrap:wrap;gap:.5rem}form input{flex:1;min-width:8rem}
+ul,ol{padding:0;list-style:none;max-height:18rem;overflow:auto}li{padding:.35rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.w{color:var(--ball);font-weight:700}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header id="board">
+  <div id="teams">Loading match…</div>
+  <div id="score" aria-hidden="true">–</div>
+  <div id="meta"></div>
+  <p id="net" role="status" style="margin:0">Connecting…</p>
+</header>
+<p id="msg" role="alert"></p>
+
+<form id="auth" aria-label="Log in or sign up">
+  <input name="name" aria-label="Name (for sign up)" placeholder="Name (sign up only)" autocomplete="name">
+  <input name="email" type="email" aria-label="Email" placeholder="Email" required autocomplete="email">
+  <input name="password" type="password" aria-label="Password" placeholder="Password (8+)" required minlength="8">
+  <button value="login">Log in</button><button value="signup">Sign up</button>
+</form>
+<p id="user" hidden><button id="push" type="button">Turn on wicket alerts</button> <button id="logout" type="button">Log out</button></p>
+
+<h2 id="pt">Predict runs</h2>
+<div id="buckets" role="group" aria-labelledby="pt"><button>0-5</button> <button>6-10</button> <button>11+</button></div>
+
+<h2>Ball by ball</h2><ol id="balls"><li>Waiting for the next ball…</li></ol>
+<h2>Ask the match</h2>
+<form id="ask"><input name="q" aria-label="Question" placeholder="Who is the top scorer?" required maxlength="300"><button>Ask</button><button id="mic" type="button">Speak</button></form>
+<p id="answer" aria-live="polite"></p>
+<h2>Leaderboard</h2><ol id="leaders"><li>No points yet. Make a prediction.</li></ol>
+<h2>Fan chat</h2><ul id="chats" aria-live="polite"><li>No messages yet. Say hello.</li></ul>
+<form id="chat"><input name="text" aria-label="Message" placeholder="Message" required maxlength="500"><button>Send</button></form>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,5 +1,13 @@
 const Match = require("../models/Match");
 const Ball = require("../models/Ball");
+const { openOver, withRates } = require("../utils/rules");
+
+const present = (m) => ({
+  ...m,
+  id: m.matchId,
+  innings: m.innings.map(withRates),
+  predictionWindow: openOver(m),
+});
 
 // @desc Get all matches
 // @route GET /api/matches
@@ -13,7 +21,7 @@ exports.getMatches = async (req, res) => {
     return res.status(200).json({
       success: true,
       count: matches.length,
-      matches,
+      matches: matches.map(present),
     });
   } catch (error) {
     return res.status(500).json({
@@ -41,7 +49,7 @@ exports.getMatchById = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      match,
+      match: present(match),
     });
   } catch (error) {
     return res.status(500).json({
@@ -83,6 +91,7 @@ exports.getMatchBalls = async (req, res) => {
       seq: { $gt: since },
     })
       .sort({ seq: 1 })
+      .select("-scoreboard")
       .lean();
 
     return res.status(200).json({

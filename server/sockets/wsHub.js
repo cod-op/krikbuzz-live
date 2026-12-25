@@ -2,6 +2,7 @@ const { WebSocketServer, WebSocket } = require("ws");
 const { URL } = require("url");
 const Match = require("../models/Match");
 const Ball = require("../models/Ball");
+const bus = require("../services/bus");
 
 const matchClients = new Map();
 
@@ -21,76 +22,27 @@ const getMatchClients = (matchId) => {
   return matchClients.get(matchId);
 };
 
-const createScoreboardState = (match) => ({
-  currentInnings: match.currentInnings,
-  lastBallSeq: 0,
-  innings: match.innings.map((innings) => ({
-    inningsNumber: innings.inningsNumber,
-    battingTeam: innings.battingTeam,
-    bowlingTeam: innings.bowlingTeam,
-    striker: "",
-    nonStriker: "",
-    currentBowler: "",
-    bowlerOver: -1,
-    runs: 0,
-    wickets: 0,
-    legalBalls: 0,
-    extras: 0,
-    status: innings.status,
-  })),
-});
-
-const applyBallToScoreboard = (scoreboard, ball) => {
-  let innings = scoreboard.innings.find(
-    (item) => item.inningsNumber === ball.innings
-  );
-  if (!innings) {
-    innings = {
-      inningsNumber: ball.innings,
-      battingTeam: "",
-      bowlingTeam: "",
-      striker: "",
-      nonStriker: "",
-      currentBowler: "",
-      bowlerOver: -1,
-      runs: 0,
-      wickets: 0,
-      legalBalls: 0,
-      extras: 0,
-      status: "completed",
-    };
-    scoreboard.innings.push(innings);
-  }
-
-  innings.runs += ball.totalScore;
-  innings.wickets += ball.isWicket ? 1 : 0;
-  innings.legalBalls += ball.isLegal ? 1 : 0;
-  innings.extras += ball.extras;
-  innings.striker = ball.batsman || innings.striker;
-  innings.currentBowler = ball.bowler || innings.currentBowler;
-  innings.bowlerOver = ball.over;
-  scoreboard.lastBallSeq = ball.seq;
-};
-
 const ballEvent = (ball, scoreboard) => {
-  const { scoreboard: storedScoreboard, ...ballData } = ball;
-  return {
-    type: "ball",
-    seq: ball.seq,
-    ball: ballData,
-    scoreboard: storedScoreboard || scoreboard,
-  };
+  const { scoreboard: stored, ...data } = ball;
+  return { type: "ball", seq: ball.seq, ball: data, scoreboard: stored || scoreboard || null };
 };
 
-const flushPendingBalls = (clientState) => {
-  while (clientState.ws.readyState === WebSocket.OPEN) {
-    const nextSeq = clientState.lastSentSeq + 1;
-    const message = clientState.pendingLive.get(nextSeq);
-    if (!message) return;
-    sendMessage(clientState.ws, message);
-    clientState.pendingLive.delete(nextSeq);
-    clientState.lastSentSeq = nextSeq;
-  }
+const deliver = (client, message) => {
+  if (message.seq <= client.lastSentSeq) return;
+  sendMessage(client.ws, message);
+  client.lastSentSeq = message.seq;
+};
+
+// Replay from the DB, then drain balls that arrived meanwhile, always in order.
+const catchUp = async (client) => {
+  client.replaying = true;
+  const missed = await Ball.find({ matchId: client.dbId, seq: { $gt: client.lastSentSeq } })
+    .sort({ seq: 1 })
+    .lean();
+  for (const ball of missed) deliver(client, ballEvent(ball));
+  [...client.pendingLive.values()].sort((a, b) => a.seq - b.seq).forEach((m) => deliver(client, m));
+  client.pendingLive.clear();
+  client.replaying = false;
 };
 
 // Attach WebSocket to HTTP server
@@ -141,110 +93,58 @@ const attachWebSocketServer = (httpServer) => {
       return;
     }
 
-    const clientState = {
-      ws,
-      replaying: true,
-      lastSentSeq: since,
-      pendingLive: new Map(),
-    };
+    ws.isAlive = true;
+    ws.on("pong", () => { ws.isAlive = true; });
+    ws.on("error", (error) => console.error("WebSocket error:", error.message));
 
     try {
       const match = await Match.findOne({ matchId });
+      if (!match) return ws.close(1008, "Match not found");
+      if (ws.readyState !== WebSocket.OPEN) return;
 
-      if (!match) {
-        ws.close(1008, "Match not found");
-        return;
-      }
-
-      // Register before reading history.
-      // New live balls will be buffered during replay.
+      // A "since" ahead of the server (e.g. DB reset) must not silence the feed.
+      const client = {
+        ws, dbId: match._id, replaying: true, pendingLive: new Map(),
+        lastSentSeq: Math.min(since, match.lastBallSeq),
+      };
+      // Register before reading history so no ball can slip between.
       const clients = getMatchClients(matchId);
-      clients.add(clientState);
+      clients.add(client);
+      ws.on("close", () => clients.delete(client));
 
-      ws.on("close", () => {
-        clients.delete(clientState);
-
-        if (clients.size === 0) {
-          matchClients.delete(matchId);
-        }
-      });
-
-      ws.on("error", (error) => {
-        console.error("WebSocket error:", error.message);
-      });
-
-      // Fetch all missed balls in sequence order.
-      const [ballsBeforeReplay, missedBalls] = await Promise.all([
-        Ball.find({
-          matchId: match._id,
-          seq: { $lte: since },
-        })
-          .sort({ seq: 1 })
-          .lean(),
-        Ball.find({
-        matchId: match._id,
-        seq: { $gt: since },
-        })
-        .sort({ seq: 1 })
-        .lean(),
-      ]);
-
-      const scoreboardState = createScoreboardState(match);
-      for (const ball of ballsBeforeReplay) {
-        applyBallToScoreboard(scoreboardState, ball);
-      }
-
-      // Send replay first.
-      for (const ball of missedBalls) {
-        if (ws.readyState !== WebSocket.OPEN) break;
-        applyBallToScoreboard(scoreboardState, ball);
-        sendMessage(ws, ballEvent(ball, scoreboardState));
-        clientState.lastSentSeq = ball.seq;
-      }
-
-      // Events already covered by the history query may have arrived live too.
-      for (const seq of clientState.pendingLive.keys()) {
-        if (seq <= clientState.lastSentSeq) clientState.pendingLive.delete(seq);
-      }
-
-      clientState.replaying = false;
-      flushPendingBalls(clientState);
-
-      sendMessage(ws, {
-        type: "connected",
-        matchId,
-        lastSeq: clientState.lastSentSeq,
-      });
+      await catchUp(client);
+      sendMessage(ws, { type: "connected", matchId, lastSeq: client.lastSentSeq });
     } catch (error) {
       console.error("WebSocket connection failed:", error);
-
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close(1011, "Connection failed");
-      }
+      ws.close(1011, "Connection failed");
     }
   });
 
-  console.log("WebSocket server attached at /ws");
+  // Drop dead connections (mobile network loss).
+  const heartbeat = setInterval(() => {
+    for (const ws of webSocketServer.clients) {
+      if (!ws.isAlive) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      ws.ping();
+    }
+  }, 30000);
+  webSocketServer.on("close", () => clearInterval(heartbeat));
 
+  console.log("WebSocket server attached at /ws");
   return webSocketServer;
 };
 
 // Broadcast a newly saved ball to every connected fan.
-const broadcastBall = (matchId, ball) => {
-  const clients = matchClients.get(matchId);
-
-  if (!clients || clients.size === 0) return;
-
-  for (const clientState of clients) {
-    const { ws } = clientState;
-
-    if (ws.readyState !== WebSocket.OPEN) continue;
-
-    const message = ballEvent(ball.ball, ball.scoreboard);
-
-    if (message.seq <= clientState.lastSentSeq) continue;
-    clientState.pendingLive.set(message.seq, message);
-    if (!clientState.replaying) flushPendingBalls(clientState);
+const localBall = (matchId, payload) => {
+  const message = ballEvent(payload.ball, payload.scoreboard);
+  for (const client of matchClients.get(matchId) || []) {
+    if (client.replaying) client.pendingLive.set(message.seq, message);
+    else if (message.seq <= client.lastSentSeq + 1) deliver(client, message);
+    else {
+      // Gap: fetch the missing balls from the DB first.
+      client.pendingLive.set(message.seq, message);
+      catchUp(client).catch(() => client.ws.close(1011, "Replay failed"));
+    }
   }
 };
 
@@ -266,7 +166,7 @@ const closeWebSocketServer = async () => {
   webSocketServer = null;
 };
 
-const broadcastMessage = (matchId, message) => {
+const localMessage = (matchId, message) => {
   const clients = matchClients.get(matchId);
 
   if (!clients) return;
@@ -276,7 +176,17 @@ const broadcastMessage = (matchId, message) => {
   }
 };
 
+const broadcastBall = (matchId, payload) => {
+  if (!bus.publish({ kind: "ball", matchId, payload })) localBall(matchId, payload);
+};
+const broadcastMessage = (matchId, payload) => {
+  if (!bus.publish({ kind: "message", matchId, payload })) localMessage(matchId, payload);
+};
+const initBus = () =>
+  bus.init(({ kind, matchId, payload }) => (kind === "ball" ? localBall : localMessage)(matchId, payload));
+
 module.exports = {
+  initBus,
   attachWebSocketServer,
   broadcastBall,
   broadcastMessage,

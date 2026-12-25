@@ -20,9 +20,9 @@ const generateToken = (user) => {
 // @access Public
 exports.signup = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password } = req.body || {};
 
-    if (!name || !email || !password) {
+    if ([name, email, password].some((v) => typeof v !== "string" || !v.trim())) {
       return res.status(400).json({
         success: false,
         message: "Name, email and password are required",
@@ -89,9 +89,9 @@ exports.signup = async (req, res) => {
 // @access Public
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",

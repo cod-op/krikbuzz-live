@@ -52,3 +52,14 @@ This package is based on the uploaded `server(1).zip`. Existing CommonJS structu
 - Chat events are broadcast after persistence, and the React match view merges them with chat history without duplicate messages.
 - The demo creates a new innings after each completed T20 innings. It intentionally does not mark the overall demo match completed, so the `demo` match remains live.
 - Existing databases may contain a completed `demo` match. On startup the service appends a new innings and reactivates it; it does not delete historical balls.
+
+## Round 2 fixes
+- Demo no longer stops after 4 innings; ball and score snapshot are saved atomically.
+- Predictions accept the next not-yet-started over (see `predictionWindow`).
+- Replay uses stored snapshots and fills live gaps from the DB; heartbeat added.
+- AI commentary is batched; Ask uses the LLM only to pick an intent, code computes numbers.
+- Chat limit counts every attempt. Admin is seeded from env. Run tests with `npm test`.
+- G1: Redis pub/sub, simulator leader lock and shared rate limit (set REDIS_URL).
+- G2: innings summary with 3 highlights (match.innings[].summary, `inningsSummary` event).
+- Contract tests: `BASE_URL=http://localhost:5000 npm test`.
+- Web client in `public/` (served by the same server), PWA, voice Ask, wicket push alerts.

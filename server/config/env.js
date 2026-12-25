@@ -1,6 +1,5 @@
 
 const requiredEnv = [
-  "PORT",
   "MONGO_URI",
   "JWT_SECRET",
 ];

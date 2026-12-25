@@ -69,6 +69,8 @@ const inningsSchema = new mongoose.Schema(
       min: 0,
     },
 
+    summary: { type: mongoose.Schema.Types.Mixed, default: undefined },
+
     status: {
       type: String,
       enum: ["upcoming", "live", "completed"],

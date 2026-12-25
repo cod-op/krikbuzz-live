@@ -3,72 +3,23 @@ const Match = require("../models/Match");
 const Ball = require("../models/Ball");
 const Prediction = require("../models/Prediction");
 
-const BUCKETS = ["0-5", "6-10", "11+"];
-
-const getBucket = (runs) => {
-  if (runs <= 5) return "0-5";
-  if (runs <= 10) return "6-10";
-  return "11+";
-};
-
-const getPoints = (predicted, actual) => {
-  const predictedIndex = BUCKETS.indexOf(predicted);
-  const actualIndex = BUCKETS.indexOf(actual);
-
-  if (predictedIndex === -1 || actualIndex === -1) {
-    return 0;
-  }
-
-  if (predictedIndex === actualIndex) return 10;
-
-  if (Math.abs(predictedIndex - actualIndex) === 1) {
-    return 3;
-  }
-
-  return 0;
-};
+const { getBucket, getPoints } = require("../utils/rules");
 
 // Update scoreboard after every ball
-exports.updateScoreboard = async (matchId, ball, battingState) => {
-  // MongoDB applies the increments atomically to the matching innings element.
-  // This avoids a read-modify-write race if another server operation updates
-  // the score while a delivery is being processed.
-  const result = await Match.updateOne(
-    {
-      _id: matchId,
-      "innings.inningsNumber": ball.innings,
-    },
-    {
-      $inc: {
-        "innings.$[inn].runs": ball.totalScore,
-        "innings.$[inn].wickets": ball.isWicket ? 1 : 0,
-        "innings.$[inn].legalBalls": ball.isLegal ? 1 : 0,
-        "innings.$[inn].extras": ball.extras,
-      },
-      $set: {
-        "innings.$[inn].striker": battingState.striker,
-        "innings.$[inn].nonStriker": battingState.nonStriker,
-        "innings.$[inn].currentBowler": battingState.currentBowler,
-        "innings.$[inn].bowlerOver": battingState.bowlerOver,
-      },
-    },
-    {
-      arrayFilters: [{ "inn.inningsNumber": ball.innings }],
-    }
+exports.updateScoreboard = async (matchId, innings) => {
+  await Match.updateOne(
+    { _id: matchId },
+    { $set: { "innings.$[inn]": innings } },
+    { arrayFilters: [{ "inn.inningsNumber": innings.inningsNumber }] }
   );
-
-  if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
-    throw new Error("Scoreboard update failed: innings not found or not modified");
-  }
-
-  return Match.findById(matchId).lean();
 };
 
 // Calculate and save prediction points after an over
 exports.scoreCompletedOver = async (
   matchId,
   innings,
-  over
+  over,
+  force = false
 ) => {
   const balls = await Ball.find({
     matchId,
@@ -79,7 +30,7 @@ exports.scoreCompletedOver = async (
   const legalBalls = balls.filter((ball) => ball.isLegal).length;
 
   // Do not score an incomplete over.
-  if (legalBalls < 6) {
+  if (legalBalls < 6 && !force) {
     return {
       scored: false,
       message: "Over is not completed yet",
