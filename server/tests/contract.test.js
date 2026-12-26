@@ -23,6 +23,15 @@ const listen = (since, count) =>
       if (seqs.length === count) { ws.close(); resolve(seqs); }
     });
   });
+const openChatSocket = () =>
+  new Promise((resolve, reject) => {
+    const WebSocket = require("ws");
+    const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/ws?matchId=demo`);
+    ws.on("error", reject);
+    ws.on("message", (raw) => {
+      if (JSON.parse(raw).type === "connected") resolve(ws);
+    });
+  });
 
 test("contract", { skip: !BASE, timeout: 90000 }, async (t) => {
   const user = { email: `t${Date.now()}@x.com`, password: "password123", name: "Tester" };
@@ -56,8 +65,29 @@ test("contract", { skip: !BASE, timeout: 90000 }, async (t) => {
   });
   await t.test("chat moderation and rate limit", async () => {
     assert.equal((await api("/matches/demo/chat", { text: "you bastard" }, token)).status, 422);
+    const ws = await openChatSocket();
+    try {
+      const receivedChat = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Timed out waiting for the chat event")), 10000);
+        ws.on("message", (raw) => {
+          const message = JSON.parse(raw);
+          if (message.type === "chat") {
+            clearTimeout(timer);
+            resolve(message.chat);
+          }
+        });
+      });
+      const sent = await api("/matches/demo/chat", { text: "Realtime test" }, token);
+      assert.equal(sent.status, 201);
+      const event = await receivedChat;
+      assert.equal(event._id, sent.body.chat._id);
+      assert.equal(event.text, "Realtime test");
+    } finally {
+      ws.close();
+    }
+
     const statuses = [];
-    for (let i = 0; i < 5; i++) statuses.push((await api("/matches/demo/chat", { text: "Great shot" }, token)).status);
+    for (let i = 0; i < 4; i++) statuses.push((await api("/matches/demo/chat", { text: "Great shot" }, token)).status);
     assert.equal(statuses.at(-1), 429);
   });
   await t.test("ask", async () => {
