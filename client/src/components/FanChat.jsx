@@ -51,7 +51,9 @@ export default function FanChat({ matchId, incomingChat, connection }) {
   }, [incomingChat]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll only the chat box, never the whole page.
+    const box = endRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [messages]);
 
   async function send(event) {

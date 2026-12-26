@@ -70,12 +70,6 @@ export default function useWebSocket(matchId, initialSeq = 0, onEvent) {
               return;
             }
 
-            // A sequence gap means this connection cannot be trusted; replay
-            // from the last event actually applied by the component.
-            if (message.seq !== seqRef.current + 1) {
-              socket.close();
-              return;
-            }
           }
 
           callbackRef.current?.(message);

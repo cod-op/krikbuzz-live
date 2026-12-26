@@ -7,6 +7,11 @@ export function AuthProvider({ children }) {
   });
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (user) localStorage.setItem("krikbuzz_user", JSON.stringify(user)); else localStorage.removeItem("krikbuzz_user"); }, [user]);
+  useEffect(() => {
+    const expired = () => setUser(null);
+    window.addEventListener("krikbuzz:logout", expired);
+    return () => window.removeEventListener("krikbuzz:logout", expired);
+  }, []);
   async function login(values) {
     setBusy(true);
     try { const result = await authService.login(values); localStorage.setItem("krikbuzz_token", result.token); setUser(result.user); return result.user; }

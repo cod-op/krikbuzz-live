@@ -17,6 +17,7 @@ api.interceptors.response.use(
     if (status === 401) {
       localStorage.removeItem("krikbuzz_token");
       localStorage.removeItem("krikbuzz_user");
+      window.dispatchEvent(new Event("krikbuzz:logout"));
     }
     return Promise.reject(error);
   }
