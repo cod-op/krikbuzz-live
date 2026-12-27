@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ArrowLeft, Radio } from "lucide-react";
+import { ArrowLeft, Play, Radio } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import Seo from "../components/Seo";
 import Loading from "../components/Loading";
@@ -12,13 +12,20 @@ import FanChat from "../components/FanChat";
 import Commentary from "../components/Commentary";
 import AskMatch from "../components/AskMatch";
 import WicketAlerts from "../components/WicketAlerts";
+import { useAuth } from "../hooks/useAuth";
 import useMatch from "../hooks/useMatch";
 import useWebSocket from "../hooks/useWebSocket";
+import { getErrorMessage } from "../services/api";
+import { matchService } from "../services/matchService";
 export default function Match() {
   const { id } = useParams(); const { match, balls, addBall, setMatch, updateCommentary, loading, error, refresh } = useMatch(id);
+  const { user } = useAuth();
   const [leaderRefresh, setLeaderRefresh] = useState(0);
   const [incomingChat, setIncomingChat] = useState(null);
   const [summary, setSummary] = useState(null);
+  const [simulationBusy, setSimulationBusy] = useState(false);
+  const [simulationMessage, setSimulationMessage] = useState("");
+  const [simulationError, setSimulationError] = useState("");
   const onEvent = useCallback((event) => {
     if (event.type === "ball") addBall(event);
     if (event.type === "commentary") updateCommentary(event);
@@ -46,6 +53,19 @@ export default function Match() {
       });
     }
   }, [addBall, setMatch, updateCommentary]);
+  async function simulateNextBall() {
+    setSimulationBusy(true);
+    setSimulationMessage("");
+    setSimulationError("");
+    try {
+      addBall(await matchService.simulateMatch(id));
+      setSimulationMessage("Delivery simulated. Score updated.");
+    } catch (e) {
+      setSimulationError(getErrorMessage(e));
+    } finally {
+      setSimulationBusy(false);
+    }
+  }
   const initialSeq = balls.reduce((max, ball) => Math.max(max, ball.seq || 0), 0);
   const { status, lastSeq } = useWebSocket(match ? id : null, initialSeq, onEvent);
   const lastSummary = summary || [...(match?.innings || [])].reverse().find((i) => i.summary)?.summary;
@@ -55,6 +75,16 @@ export default function Match() {
   return <><Seo title={`${match.title || "Live Match"} — Live Score`} path={`/match/${id}`} description={`Live cricket score, ball-by-ball commentary, predictions and fan chat for ${match.title || "the match"}.`}/>
     <div className="match-back"><Link to="/"><ArrowLeft size={15}/> All matches</Link><span><Radio size={14}/> MATCH CENTRE <b>·</b> #{lastSeq}</span></div>
     <Scoreboard match={match} connection={status}/>
+    {user?.role === "admin" && match.matchId === "demo" && <section className="panel">
+      <div className="panel-heading">
+        <div><span className="eyebrow">ADMIN CONTROL</span><h2><Play size={18}/> Manual match simulation</h2></div>
+        <button className="button button-primary" onClick={simulateNextBall} disabled={simulationBusy || match.status !== "live"}>
+          <Play size={15}/>{simulationBusy ? "Simulating…" : "Simulate next ball"}
+        </button>
+      </div>
+      {simulationMessage && <p className="form-note" role="status">{simulationMessage}</p>}
+      {simulationError && <p className="form-note" role="alert">{simulationError}</p>}
+    </section>}
     <div className="match-layout"><div className="match-main-column"><Commentary balls={balls}/>{lastSummary && <section className="panel" aria-live="polite"><div className="panel-heading"><h2>Innings summary</h2></div><p className="panel-description">{lastSummary.text}</p><ul className="panel-description">{lastSummary.highlights?.map((h) => <li key={h}>{h}</li>)}</ul></section>}<BallFeed balls={balls}/><FanChat matchId={id} incomingChat={incomingChat} connection={status}/></div><aside className="match-side-column"><PredictionCard match={match} onSubmitted={()=>setLeaderRefresh(v=>v+1)}/><Leaderboard matchId={id} refreshKey={leaderRefresh}/><AskMatch matchId={id}/><WicketAlerts/></aside></div>
   </>;
 }

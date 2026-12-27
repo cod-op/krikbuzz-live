@@ -1,17 +1,37 @@
 import { ArrowUpRight, ChevronRight, Radio, ShieldCheck, Sparkles, Trophy } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Seo from "../components/Seo";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import { matchService } from "../services/matchService";
 import { DEMO_MATCH_ID } from "../utils/constants";
 import { currentInnings, formatOvers } from "../utils/formatOvers";
+import useWebSocket from "../hooks/useWebSocket";
 export default function Home() {
   const [matches,setMatches]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState("");
   async function load(){setLoading(true);setError("");try{setMatches(await matchService.getMatches());}catch(e){setError(e?.response?.data?.message || "Could not reach the match server. Check that the backend is running.");}finally{setLoading(false);}}
   useEffect(()=>{load();},[]);
+  const onLiveEvent = useCallback((event) => {
+    if (event.type !== "ball" || !event.scoreboard) return;
+    setMatches((current) => current.map((match) => {
+      if (match.matchId !== DEMO_MATCH_ID) return match;
+      const innings = [...(match.innings || [])];
+      for (const updated of event.scoreboard.innings || []) {
+        const index = innings.findIndex((item) => item.inningsNumber === updated.inningsNumber);
+        if (index === -1) innings.push(updated);
+        else innings[index] = { ...innings[index], ...updated };
+      }
+      return {
+        ...match,
+        ...event.scoreboard,
+        innings,
+        lastBallSeq: Math.max(match.lastBallSeq || 0, event.seq || 0),
+      };
+    }));
+  }, []);
   const demo = matches.find(m=>m.matchId===DEMO_MATCH_ID) || matches[0];
+  useWebSocket(demo?.matchId === DEMO_MATCH_ID ? DEMO_MATCH_ID : null, demo?.lastBallSeq || 0, onLiveEvent);
   const inn = currentInnings(demo);
   return <><Seo title="Live Cricket Scores & Match Centre" path="/" description="Follow Krikbuzz Live for live cricket scores, ball-by-ball updates, predictions, leaderboard and fan chat."/>
     <section className="home-hero"><div className="hero-copy"><span className="hero-kicker"><span className="live-dot"/> THE GAME, AS IT HAPPENS</span><h1>Cricket is better<br/>when we're <em>in it.</em></h1><p>Every delivery. Every prediction. Every fan. Your front-row seat to the live game.</p><div className="hero-actions"><Link to={`/match/${demo?.matchId || DEMO_MATCH_ID}`} className="button button-primary">Enter match centre <ArrowUpRight size={17}/></Link><span className="hero-proof"><ShieldCheck size={15}/> Built for fans, live</span></div></div><div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="cricket-ball"><span/></div><div className="hero-float-card"><span className="live-pill"><i/> LIVE</span><strong>{inn ? `${inn.runs}/${inn.wickets}` : "LIVE"}</strong><small>{inn ? `${formatOvers(inn.legalBalls)} overs` : "Demo match"}</small></div><div className="hero-stamp">PLAY<br/>LOUD.</div></div></section>
